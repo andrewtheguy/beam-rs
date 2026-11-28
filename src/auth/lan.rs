@@ -22,10 +22,12 @@ pub fn advertise_pin_record(
     addrs: impl IntoIterator<Item = SocketAddr>,
 ) -> Result<PinAdvert> {
     let content = pin_record::encrypt_pin_payload(key, node_id)?;
-    let mut discoverer =
-        Discoverer::new_interactive(PIN_SERVICE_NAME.to_string(), key.instance_name().to_string())
-            .with_txt_attributes([(TXT_KEY.to_string(), Some(content))])
-            .context("PIN record does not fit an mDNS TXT attribute")?;
+    let mut discoverer = Discoverer::new_interactive(
+        PIN_SERVICE_NAME.to_string(),
+        key.instance_name().to_string(),
+    )
+    .with_txt_attributes([(TXT_KEY.to_string(), Some(content))])
+    .context("PIN record does not fit an mDNS TXT attribute")?;
     for addr in addrs {
         discoverer = discoverer.with_addrs(addr.port(), [addr.ip()]);
     }
@@ -90,7 +92,11 @@ mod tests {
         let key = pin_record::record_key("7K7P29QXMT", 42).unwrap();
         let instance = key.instance_name();
         assert_eq!(instance.len(), 32);
-        assert!(instance.chars().all(|character| character.is_ascii_hexdigit()));
+        assert!(
+            instance
+                .chars()
+                .all(|character| character.is_ascii_hexdigit())
+        );
     }
 
     #[test]

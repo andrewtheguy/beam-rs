@@ -34,8 +34,8 @@ pub async fn receive(code: &str, output_dir: Option<PathBuf>, no_resume: bool) -
     // adopts the same relay map with no CLI flag of its own. Empty when the
     // sender used the default public relays.
     let relay_urls = minimal_addr.relay_urls.clone();
-    let addr = minimal_addr_to_endpoint(&minimal_addr)
-        .context("Failed to parse endpoint address")?;
+    let addr =
+        minimal_addr_to_endpoint(&minimal_addr).context("Failed to parse endpoint address")?;
 
     receive_internal(
         addr,

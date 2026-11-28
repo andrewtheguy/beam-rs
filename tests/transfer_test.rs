@@ -41,7 +41,9 @@ async fn test_encrypted_multi_chunk_roundtrip() {
     let file_data_clone = file_data.clone();
     let send_handle = tokio::spawn(async move {
         for chunk in file_data_clone.chunks(CHUNK_SIZE) {
-            send_encrypted_chunk(&mut client, &key, chunk).await.unwrap();
+            send_encrypted_chunk(&mut client, &key, chunk)
+                .await
+                .unwrap();
         }
     });
 
@@ -92,7 +94,11 @@ async fn test_encrypted_wrong_key_fails_on_header() {
             .unwrap();
     });
 
-    assert!(recv_encrypted_header(&mut server, &receiver_key).await.is_err());
+    assert!(
+        recv_encrypted_header(&mut server, &receiver_key)
+            .await
+            .is_err()
+    );
     send_handle.await.unwrap();
 }
 
@@ -108,7 +114,11 @@ async fn test_encrypted_wrong_key_fails_on_chunk() {
             .unwrap();
     });
 
-    assert!(recv_encrypted_chunk(&mut server, &receiver_key).await.is_err());
+    assert!(
+        recv_encrypted_chunk(&mut server, &receiver_key)
+            .await
+            .is_err()
+    );
     send_handle.await.unwrap();
 }
 
@@ -120,7 +130,11 @@ async fn test_same_data_encrypts_differently() {
     let encrypted1 = encrypt(&key, data).unwrap();
     let encrypted2 = encrypt(&key, data).unwrap();
 
-    assert_ne!(&encrypted1[..12], &encrypted2[..12], "nonces must be unique");
+    assert_ne!(
+        &encrypted1[..12],
+        &encrypted2[..12],
+        "nonces must be unique"
+    );
     assert_ne!(encrypted1, encrypted2);
 }
 
@@ -161,7 +175,9 @@ async fn test_full_transfer_resumes_from_partial_file() {
     let src_dir = tempfile::tempdir().unwrap();
     let out_dir = tempfile::tempdir().unwrap();
     let src = src_dir.path().join("data.bin");
-    let data: Vec<u8> = (0..CHUNK_SIZE * 5 + 123).map(|i| (i * 7 % 251) as u8).collect();
+    let data: Vec<u8> = (0..CHUNK_SIZE * 5 + 123)
+        .map(|i| (i * 7 % 251) as u8)
+        .collect();
     std::fs::write(&src, &data).unwrap();
 
     // Simulate an interrupted download holding the first two chunks.

@@ -558,10 +558,7 @@ mod tests {
     fn test_temp_file_path() {
         let path = Path::new("/home/user/file.txt");
         let temp = temp_file_path(path);
-        assert_eq!(
-            temp,
-            PathBuf::from("/home/user/file.txt.beam-rs.partial")
-        );
+        assert_eq!(temp, PathBuf::from("/home/user/file.txt.beam-rs.partial"));
     }
 
     #[test]
