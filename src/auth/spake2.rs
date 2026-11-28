@@ -58,11 +58,7 @@ where
         .context("Failed to send key confirmation")
 }
 
-async fn receive_confirmation<S>(
-    stream: &mut S,
-    key: &[u8; 32],
-    expected: &[u8],
-) -> Result<()>
+async fn receive_confirmation<S>(stream: &mut S, key: &[u8; 32], expected: &[u8]) -> Result<()>
 where
     S: AsyncReadExt + Unpin,
 {
@@ -141,9 +137,8 @@ where
             MAX_CLIENT_ID_LEN
         );
     }
-    let mut msg = Vec::with_capacity(
-        4 + session_id_bytes.len() + client_id_bytes.len() + SPAKE2_MSG_LEN,
-    );
+    let mut msg =
+        Vec::with_capacity(4 + session_id_bytes.len() + client_id_bytes.len() + SPAKE2_MSG_LEN);
     msg.extend_from_slice(&(session_id_bytes.len() as u16).to_be_bytes());
     msg.extend_from_slice(session_id_bytes);
     msg.extend_from_slice(&(client_id_bytes.len() as u16).to_be_bytes());

@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use iroh::Endpoint;
-use iroh::endpoint::{Connection, ConnectingError, RecvStream, SendStream};
+use iroh::endpoint::{ConnectingError, Connection, RecvStream, SendStream};
 use std::path::Path;
 use std::time::Duration;
 

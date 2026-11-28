@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use beam_rs::core::beam::{BeamToken, CURRENT_VERSION, MinimalAddr, PROTOCOL_IROH};
 use futures::StreamExt;
 use iroh::{
     Endpoint, EndpointAddr, RelayMap, RelayUrl, TransportAddr, Watcher,
@@ -9,16 +10,13 @@ use iroh::{
     endpoint::{Connection, ConnectionError, PathList, RecvStream, RelayMode, SendStream, presets},
 };
 use iroh_mdns_address_lookup::MdnsAddressLookup;
-use tokio::task::JoinHandle;
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use beam_rs::core::beam::{
-    CURRENT_VERSION, MinimalAddr, PROTOCOL_IROH, BeamToken,
-};
+use tokio::task::JoinHandle;
 
 /// Check if a quinn `ConnectionError` indicates a network-related issue.
 ///
@@ -172,7 +170,10 @@ pub fn parse_relay_mode(relay_urls: Vec<String>) -> Result<RelayMode> {
     } else {
         let parsed_urls: Vec<RelayUrl> = relay_urls
             .iter()
-            .map(|url| url.parse().with_context(|| format!("Invalid relay URL: {}", url)))
+            .map(|url| {
+                url.parse()
+                    .with_context(|| format!("Invalid relay URL: {}", url))
+            })
             .collect::<Result<Vec<_>>>()?;
         let relay_map = RelayMap::from_iter(parsed_urls);
         Ok(RelayMode::Custom(relay_map))
@@ -242,10 +243,7 @@ pub async fn create_endpoint(
         builder = builder.alpns(vec![ALPN.to_vec()]);
     }
 
-    let endpoint = builder
-        .bind()
-        .await
-        .context("Failed to create endpoint")?;
+    let endpoint = builder.bind().await.context("Failed to create endpoint")?;
 
     let ready = async {
         match readiness {
@@ -253,7 +251,10 @@ pub async fn create_endpoint(
             EndpointReadiness::LanDirect => wait_for_direct_address(&endpoint).await,
         }
     };
-    if tokio::time::timeout(ENDPOINT_READY_TIMEOUT, ready).await.is_err() {
+    if tokio::time::timeout(ENDPOINT_READY_TIMEOUT, ready)
+        .await
+        .is_err()
+    {
         anyhow::bail!(
             "Endpoint failed to become ready after {}s",
             ENDPOINT_READY_TIMEOUT.as_secs()
@@ -300,10 +301,7 @@ pub async fn wait_for_direct_address_hint(endpoint: &Endpoint) {
 /// same custom relay map instead of the default public relays; it is empty when
 /// the sender used the defaults.
 ///
-pub fn minimal_addr_from_endpoint(
-    addr: &EndpointAddr,
-    relay_urls: &[String],
-) -> MinimalAddr {
+pub fn minimal_addr_from_endpoint(addr: &EndpointAddr, relay_urls: &[String]) -> MinimalAddr {
     let relay = addr.relay_urls().next().map(|r| r.to_string());
     MinimalAddr {
         id: addr.id.to_string(),

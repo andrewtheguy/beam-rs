@@ -179,8 +179,13 @@ async fn run(command: Commands) -> Result<()> {
                 )
                 .await?;
             } else if let Some(serverless) = auth::serverless_code::decode(&input)? {
-                iroh_receiver::receive_paired(serverless.addr, &serverless.secret, output, no_resume)
-                    .await?;
+                iroh_receiver::receive_paired(
+                    serverless.addr,
+                    &serverless.secret,
+                    output,
+                    no_resume,
+                )
+                .await?;
             } else {
                 iroh_receiver::receive(&input, output, no_resume).await?;
             }

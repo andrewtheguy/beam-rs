@@ -419,11 +419,7 @@ pub async fn send_file_data<R: AsyncReadExt + Unpin, W: AsyncWriteExt + Unpin>(
         if progress_interval > 0
             && (chunk_num.is_multiple_of(progress_interval) || bytes_sent == file_size)
         {
-            ui::progress(
-                bytes_sent,
-                file_size,
-                Some((chunk_num - 1, total_chunks)),
-            );
+            ui::progress(bytes_sent, file_size, Some((chunk_num - 1, total_chunks)));
         }
     }
 
@@ -722,8 +718,7 @@ where
         output_path
     };
 
-    let (mut receiver, control_signal) =
-        prepare_file_receiver(&final_path, &header, no_resume)?;
+    let (mut receiver, control_signal) = prepare_file_receiver(&final_path, &header, no_resume)?;
 
     let shutdown_rx = setup_interrupt_handler(receiver.temp_path.clone(), !no_resume);
 
