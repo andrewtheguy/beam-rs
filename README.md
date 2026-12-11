@@ -80,7 +80,7 @@ beam-rs send /path/to/file
     beam-rs receive   # picks up the sender's relay(s) from the code
     ```
 - Multiple `--relay-url` flags are supported for failover.
-- A custom relay must accept the X25519MLKEM768 TLS key exchange (iroh-relay 1.7+ does by default).
+- A custom relay must use an `https://` or `wss://` URL and accept the X25519MLKEM768 TLS key exchange (iroh-relay 1.7+ does by default); plaintext `http://` and `ws://` relays are rejected.
 
 ### 2. Serverless Mode - `send --serverless`
 

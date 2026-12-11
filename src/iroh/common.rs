@@ -161,6 +161,20 @@ pub fn watch_connection_paths(conn: &Connection) -> PathWatcherGuard {
 /// Application-Layer Protocol Negotiation identifier for beam transfers.
 pub const ALPN: &[u8] = b"beam-transfer/3";
 
+/// Parse a relay URL, accepting only the TLS schemes `https` and `wss`.
+///
+/// iroh dials `http` and `ws` relays without TLS, which would bypass the
+/// post-quantum key exchange that [`post_quantum_crypto_provider`] enforces.
+fn parse_tls_relay_url(url: &str) -> Result<RelayUrl> {
+    let relay_url: RelayUrl = url
+        .parse()
+        .with_context(|| format!("Invalid relay URL: {}", url))?;
+    match relay_url.scheme() {
+        "https" | "wss" => Ok(relay_url),
+        scheme => anyhow::bail!("Relay URL must use https or wss, not {scheme}: {url}"),
+    }
+}
+
 /// Parse relay URL strings into a RelayMode.
 ///
 /// If URLs are provided, returns `RelayMode::Custom` with a RelayMap containing all URLs.
@@ -172,10 +186,7 @@ pub fn parse_relay_mode(relay_urls: Vec<String>) -> Result<RelayMode> {
     } else {
         let parsed_urls: Vec<RelayUrl> = relay_urls
             .iter()
-            .map(|url| {
-                url.parse()
-                    .with_context(|| format!("Invalid relay URL: {}", url))
-            })
+            .map(|url| parse_tls_relay_url(url))
             .collect::<Result<Vec<_>>>()?;
         let relay_map = RelayMap::from_iter(parsed_urls);
         Ok(RelayMode::Custom(relay_map))
@@ -329,9 +340,8 @@ pub fn minimal_addr_to_endpoint(addr: &MinimalAddr) -> Result<EndpointAddr> {
         .context("Failed to parse endpoint ID from beam code")?;
     let mut endpoint_addr = EndpointAddr::new(id);
     if let Some(ref relay_str) = addr.relay {
-        let relay_url: RelayUrl = relay_str
-            .parse()
-            .context("Failed to parse relay URL from beam code")?;
+        let relay_url =
+            parse_tls_relay_url(relay_str).context("Failed to parse relay URL from beam code")?;
         endpoint_addr = endpoint_addr.with_relay_url(relay_url);
     }
     Ok(endpoint_addr)
@@ -386,6 +396,28 @@ mod tests {
     fn loopback_addr(endpoint: &Endpoint) -> EndpointAddr {
         let socket = endpoint.bound_sockets()[0];
         EndpointAddr::new(endpoint.id()).with_ip_addr(socket)
+    }
+
+    #[test]
+    fn plaintext_relay_urls_are_rejected() {
+        for url in ["http://relay.example.com", "ws://relay.example.com"] {
+            assert!(parse_relay_mode(vec![url.to_string()]).is_err());
+            let addr = MinimalAddr {
+                id: SecretKey::generate().public().to_string(),
+                relay: Some(url.to_string()),
+                relay_urls: Vec::new(),
+            };
+            assert!(minimal_addr_to_endpoint(&addr).is_err());
+        }
+    }
+
+    #[test]
+    fn tls_relay_urls_are_accepted() {
+        let urls = vec![
+            "https://relay.example.com".to_string(),
+            "wss://relay2.example.com".to_string(),
+        ];
+        assert!(matches!(parse_relay_mode(urls), Ok(RelayMode::Custom(_))));
     }
 
     #[test]
