@@ -138,7 +138,7 @@ sequenceDiagram
 Default Iroh mode uses two encryption layers for defense in depth:
 
 **Transport Layer (iroh/QUIC)**:
-- TLS 1.3/QUIC encryption (cipher negotiated by iroh/quinn)
+- TLS 1.3/QUIC encryption with the post-quantum hybrid key exchange X25519MLKEM768 as the only offered group; peer, relay, and pkarr/DNS handshakes all fail rather than fall back to a classical group
 - The receiver pins the sender node ID from its pairing input during the QUIC handshake.
 - The sender reads the receiver node ID from the peer certificate, then authorizes that exact ID only after SPAKE2 secret proof and mutual key confirmation. Failed clients are closed and the sender continues accepting.
 
