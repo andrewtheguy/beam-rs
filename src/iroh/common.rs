@@ -10,6 +10,8 @@ use iroh::{
     endpoint::{Connection, ConnectionError, PathList, RecvStream, RelayMode, SendStream, presets},
 };
 use iroh_mdns_address_lookup::MdnsAddressLookup;
+use noq::crypto::rustls::X25519MLKEM768;
+use rustls::crypto::CryptoProvider;
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -159,6 +161,20 @@ pub fn watch_connection_paths(conn: &Connection) -> PathWatcherGuard {
 /// Application-Layer Protocol Negotiation identifier for beam transfers.
 pub const ALPN: &[u8] = b"beam-transfer/3";
 
+/// Parse a relay URL, accepting only the TLS schemes `https` and `wss`.
+///
+/// iroh dials `http` and `ws` relays without TLS, which would bypass the
+/// post-quantum key exchange that [`post_quantum_crypto_provider`] enforces.
+fn parse_tls_relay_url(url: &str) -> Result<RelayUrl> {
+    let relay_url: RelayUrl = url
+        .parse()
+        .with_context(|| format!("Invalid relay URL: {}", url))?;
+    match relay_url.scheme() {
+        "https" | "wss" => Ok(relay_url),
+        scheme => anyhow::bail!("Relay URL must use https or wss, not {scheme}: {url}"),
+    }
+}
+
 /// Parse relay URL strings into a RelayMode.
 ///
 /// If URLs are provided, returns `RelayMode::Custom` with a RelayMap containing all URLs.
@@ -170,10 +186,7 @@ pub fn parse_relay_mode(relay_urls: Vec<String>) -> Result<RelayMode> {
     } else {
         let parsed_urls: Vec<RelayUrl> = relay_urls
             .iter()
-            .map(|url| {
-                url.parse()
-                    .with_context(|| format!("Invalid relay URL: {}", url))
-            })
+            .map(|url| parse_tls_relay_url(url))
             .collect::<Result<Vec<_>>>()?;
         let relay_map = RelayMap::from_iter(parsed_urls);
         Ok(RelayMode::Custom(relay_map))
@@ -207,6 +220,20 @@ pub enum EndpointReadiness {
 
 const ENDPOINT_READY_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The ring crypto provider restricted to the post-quantum hybrid key exchange
+/// X25519MLKEM768.
+///
+/// The endpoint uses this provider for every TLS handshake: peer QUIC
+/// connections, relay HTTPS, and pkarr/DNS HTTPS. With no classical group on
+/// offer, a peer or server without X25519MLKEM768 fails the handshake instead
+/// of downgrading to X25519.
+pub fn post_quantum_crypto_provider() -> Arc<CryptoProvider> {
+    Arc::new(CryptoProvider {
+        kx_groups: vec![X25519MLKEM768],
+        ..rustls::crypto::ring::default_provider()
+    })
+}
+
 /// Create an iroh endpoint and wait until it is ready for `readiness`.
 ///
 /// Multiple relay URLs provide automatic failover based on latency. Relay URLs
@@ -225,13 +252,8 @@ pub async fn create_endpoint(
         parse_relay_mode(relay_urls)?
     };
 
-    // iroh 1.0 requires the crypto provider to be set explicitly on the
-    // builder when starting from the `Empty` preset — the `tls-ring` feature
-    // only makes the ring backend available, it does not wire it in, and
-    // rustls' global `install_default()` is not consulted.
-    let crypto_provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut builder = Endpoint::builder(presets::Empty)
-        .crypto_provider(crypto_provider)
+        .crypto_provider(post_quantum_crypto_provider())
         .relay_mode(relay_mode);
     if readiness == EndpointReadiness::RelayOnline {
         builder = builder
@@ -318,9 +340,8 @@ pub fn minimal_addr_to_endpoint(addr: &MinimalAddr) -> Result<EndpointAddr> {
         .context("Failed to parse endpoint ID from beam code")?;
     let mut endpoint_addr = EndpointAddr::new(id);
     if let Some(ref relay_str) = addr.relay {
-        let relay_url: RelayUrl = relay_str
-            .parse()
-            .context("Failed to parse relay URL from beam code")?;
+        let relay_url =
+            parse_tls_relay_url(relay_str).context("Failed to parse relay URL from beam code")?;
         endpoint_addr = endpoint_addr.with_relay_url(relay_url);
     }
     Ok(endpoint_addr)
@@ -357,6 +378,94 @@ mod tests {
     use super::*;
     use beam_rs::core::beam::parse_code;
     use iroh::SecretKey;
+
+    /// Bind a relay-less loopback endpoint using `provider` for TLS.
+    async fn loopback_endpoint(provider: Arc<CryptoProvider>, accept_incoming: bool) -> Endpoint {
+        let mut builder = Endpoint::builder(presets::Empty)
+            .crypto_provider(provider)
+            .relay_mode(RelayMode::Disabled)
+            .bind_addr("127.0.0.1:0")
+            .unwrap();
+        if accept_incoming {
+            builder = builder.alpns(vec![ALPN.to_vec()]);
+        }
+        builder.bind().await.unwrap()
+    }
+
+    /// The beam endpoint address with only its loopback socket.
+    fn loopback_addr(endpoint: &Endpoint) -> EndpointAddr {
+        let socket = endpoint.bound_sockets()[0];
+        EndpointAddr::new(endpoint.id()).with_ip_addr(socket)
+    }
+
+    #[test]
+    fn plaintext_relay_urls_are_rejected() {
+        for url in ["http://relay.example.com", "ws://relay.example.com"] {
+            assert!(parse_relay_mode(vec![url.to_string()]).is_err());
+            let addr = MinimalAddr {
+                id: SecretKey::generate().public().to_string(),
+                relay: Some(url.to_string()),
+                relay_urls: Vec::new(),
+            };
+            assert!(minimal_addr_to_endpoint(&addr).is_err());
+        }
+    }
+
+    #[test]
+    fn tls_relay_urls_are_accepted() {
+        let urls = vec![
+            "https://relay.example.com".to_string(),
+            "wss://relay2.example.com".to_string(),
+        ];
+        assert!(matches!(parse_relay_mode(urls), Ok(RelayMode::Custom(_))));
+    }
+
+    #[test]
+    fn post_quantum_provider_offers_only_the_hybrid_group() {
+        let groups: Vec<_> = post_quantum_crypto_provider()
+            .kx_groups
+            .iter()
+            .map(|group| group.name())
+            .collect();
+        assert_eq!(groups, vec![rustls::NamedGroup::X25519MLKEM768]);
+    }
+
+    #[tokio::test]
+    async fn post_quantum_endpoints_connect() {
+        let server = loopback_endpoint(post_quantum_crypto_provider(), true).await;
+        let client = loopback_endpoint(post_quantum_crypto_provider(), false).await;
+
+        let (client_conn, server_conn) =
+            tokio::join!(client.connect(loopback_addr(&server), ALPN), async {
+                server.accept().await.unwrap().await
+            });
+        client_conn.unwrap();
+        server_conn.unwrap();
+
+        client.close().await;
+        server.close().await;
+    }
+
+    #[tokio::test]
+    async fn classical_only_peer_is_rejected() {
+        let classical = Arc::new(CryptoProvider {
+            kx_groups: vec![rustls::crypto::ring::kx_group::X25519],
+            ..rustls::crypto::ring::default_provider()
+        });
+        let server = loopback_endpoint(post_quantum_crypto_provider(), true).await;
+        let client = loopback_endpoint(classical, false).await;
+
+        let (client_conn, _) = tokio::join!(
+            client.connect(loopback_addr(&server), ALPN),
+            tokio::time::timeout(Duration::from_secs(5), async {
+                server.accept().await.unwrap().await
+            })
+        );
+        assert!(client_conn.is_err());
+
+        client.close().await;
+        server.close().await;
+    }
 
     #[test]
     fn relay_mode_code_uses_a_minimal_address() {

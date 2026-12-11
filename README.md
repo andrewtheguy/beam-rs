@@ -80,6 +80,7 @@ beam-rs send /path/to/file
     beam-rs receive   # picks up the sender's relay(s) from the code
     ```
 - Multiple `--relay-url` flags are supported for failover.
+- A custom relay must use an `https://` or `wss://` URL and accept the X25519MLKEM768 TLS key exchange (iroh-relay 1.7+ does by default); plaintext `http://` and `ws://` relays are rejected.
 
 ### 2. Serverless Mode - `send --serverless`
 
@@ -169,13 +170,18 @@ All modes provide end-to-end encryption.
 
 | Mode | Type | Key Exchange | Transport Encryption | Content Encryption |
 |------|------|--------------|---------------------|-------------------|
-| iroh | Internet | Beam Code secret + SPAKE2 node-ID authorization | QUIC/TLS 1.3 | AES-256-GCM with SPAKE2-derived key |
-| iroh (`--serverless`) | Direct (LAN/public) | Copied 256-bit secret + SPAKE2 | QUIC/TLS 1.3 | AES-256-GCM with SPAKE2-derived key |
-| iroh (`--pin`) | Direct (LAN) | mDNS node-ID rendezvous + SPAKE2 | QUIC/TLS 1.3 | AES-256-GCM with SPAKE2-derived key |
+| iroh | Internet | Beam Code secret + SPAKE2 node-ID authorization | QUIC/TLS 1.3, X25519MLKEM768 only | AES-256-GCM with SPAKE2-derived key |
+| iroh (`--serverless`) | Direct (LAN/public) | Copied 256-bit secret + SPAKE2 | QUIC/TLS 1.3, X25519MLKEM768 only | AES-256-GCM with SPAKE2-derived key |
+| iroh (`--pin`) | Direct (LAN) | mDNS node-ID rendezvous + SPAKE2 | QUIC/TLS 1.3, X25519MLKEM768 only | AES-256-GCM with SPAKE2-derived key |
 
 All modes use dual-layer encryption (transport + content). Both serverless modes
 (`--serverless` and `--pin`) use the same iroh transport with relays disabled, so
 they keep QUIC/TLS 1.3 on the wire.
+
+Every TLS handshake, whether to the peer, a relay, or the pkarr/DNS publisher,
+offers only the post-quantum hybrid key exchange X25519MLKEM768. A peer or
+server that cannot negotiate it fails the handshake; there is no classical
+fallback.
 
 Iroh relay servers never see decrypted content or encryption keys.
 Both serverless modes contact neither kind of server.
